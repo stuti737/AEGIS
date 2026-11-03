@@ -1,0 +1,6 @@
+{
+  "name": "AEGIS - Institutional Anti-Bullying & Grievance Platform",
+  "description": "Zero-trust institutional anti-bullying and confidential grievance platform with AI C2PA proof verification, conflict-of-interest bypass, 48-hour SLA auto-escalation, and role-based access control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
