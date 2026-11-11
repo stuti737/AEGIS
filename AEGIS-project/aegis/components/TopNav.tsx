@@ -8,7 +8,6 @@ interface TopNavProps {
   activePortal: 'student' | 'hod' | 'director' | 'tracker';
   setActivePortal: (portal: 'student' | 'hod' | 'director' | 'tracker') => void;
   currentUser: UserSession;
-  onOpenRoleSwitcher: () => void;
   onExitAuthoritySession: () => void;
   onOpenCreateAccount?: (mode?: 'register' | 'login') => void;
   onLogOut?: () => void;
@@ -18,7 +17,6 @@ export const TopNav: React.FC<TopNavProps> = ({
   activePortal,
   setActivePortal,
   currentUser,
-  onOpenRoleSwitcher,
   onExitAuthoritySession,
   onOpenCreateAccount,
   onLogOut,
@@ -154,7 +152,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                     {currentUser.name}
                   </div>
                   <div className="text-[10px] text-cyan-400 truncate max-w-[130px]">
-                    {currentUser.department}
+                    {currentUser.isAnonymous ? 'Anonymous session' : currentUser.department}
                   </div>
                 </div>
               </div>
@@ -164,7 +162,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                   type="button"
                   onClick={onLogOut}
                   className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-rose-400 border border-slate-700 transition-colors"
-                  title="Sign Out of Complainant Account"
+                  title={currentUser.isAnonymous ? 'End this anonymous session; this browser may lose access to its cases' : 'Sign Out of Complainant Account'}
                 >
                   <LogOut className="w-3.5 h-3.5" />
                 </button>

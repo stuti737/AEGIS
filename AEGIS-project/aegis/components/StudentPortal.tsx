@@ -338,7 +338,17 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       setIsEmergency(false);
     } catch (err) {
       console.error('Submission failed', err);
-      alert('Failed to register grievance. Please try again.');
+      const errorMessage = err instanceof Error
+        ? err.message
+        : err && typeof err === 'object' && 'message' in err
+        ? String(err.message)
+        : String(err || 'Unknown error');
+      if (/auth session missing/i.test(errorMessage)) {
+        alert('Your sign-in session is missing or expired. Please sign in again, then resubmit the complaint.');
+        onOpenCreateAccount?.('login');
+      } else {
+        alert(`Could not save the complaint: ${errorMessage}`);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -360,6 +370,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
               {isGuest ? (
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
                   GUEST COMPLAINANT
+                </span>
+              ) : currentUser.isAnonymous ? (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                  ANONYMOUS FILING SESSION
                 </span>
               ) : (
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
@@ -1099,3 +1113,4 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
     </div>
   );
 };
+

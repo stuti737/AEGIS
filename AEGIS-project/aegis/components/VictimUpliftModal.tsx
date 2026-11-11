@@ -22,7 +22,7 @@ interface VictimUpliftModalProps {
     recurrenceDescription: string,
     recurrenceDate: string,
     isSevere: boolean
-  ) => void;
+  ) => Promise<void>;
 }
 
 export const VictimUpliftModal: React.FC<VictimUpliftModalProps> = ({
@@ -38,7 +38,7 @@ export const VictimUpliftModal: React.FC<VictimUpliftModalProps> = ({
   const [isSevere, setIsSevere] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recurrenceDesc.trim()) {
       alert('Please describe the recurring incident.');
@@ -46,16 +46,19 @@ export const VictimUpliftModal: React.FC<VictimUpliftModalProps> = ({
     }
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      onConfirmUplift(
+    try {
+      await onConfirmUplift(
         complaint.id,
         `${recurrenceDesc.trim()} (Location: ${recurrenceLocation || 'Campus premises'})`,
         recurrenceDate,
         isSevere
       );
-      setIsSubmitting(false);
       onClose();
-    }, 300);
+    } catch {
+      // The parent displays the save error and keeps this form open for retry.
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (

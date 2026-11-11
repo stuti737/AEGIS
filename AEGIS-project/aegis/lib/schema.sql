@@ -7,17 +7,8 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- Clean schema teardown (safe re-run)
-DROP TABLE IF EXISTS warning_audit_logs CASCADE;
-DROP TABLE IF EXISTS sla_escalation_events CASCADE;
-DROP TABLE IF EXISTS proof_vault CASCADE;
-DROP TABLE IF EXISTS complaints CASCADE;
-DROP TABLE IF EXISTS users CASCADE;
-DROP TYPE IF EXISTS role_type CASCADE;
-DROP TYPE IF EXISTS complaint_category CASCADE;
-DROP TYPE IF EXISTS culprit_role CASCADE;
-DROP TYPE IF EXISTS complaint_status CASCADE;
-DROP TYPE IF EXISTS escalation_reason CASCADE;
+-- Apply once to a new project. This migration intentionally does not drop
+-- existing tables or types, so running it cannot silently erase stored data.
 
 -- --------------------------------------------------------------------
 -- ENUMS
@@ -265,13 +256,28 @@ CREATE POLICY "Users can read own profile"
   ON users FOR SELECT
   USING (auth_id = auth.uid());
 
+-- SECURITY DEFINER prevents the Director policy from querying users through
+-- the same RLS policy recursively.
+CREATE OR REPLACE FUNCTION public.is_current_user_director()
+RETURNS BOOLEAN
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.users AS u
+    WHERE u.auth_id = auth.uid()
+      AND u.role = 'director'::public.role_type
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.is_current_user_director() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_current_user_director() TO authenticated;
+
 CREATE POLICY "Directors can view all user profiles"
   ON users FOR SELECT
-  USING (
-    EXISTS (
-      SELECT 1 FROM users WHERE auth_id = auth.uid() AND role = 'director'
-    )
-  );
+  USING (public.is_current_user_director());
 
 -- 2. COMPLAINTS POLICIES (CORE RBAC & CONFLICT RESOLUTION)
 

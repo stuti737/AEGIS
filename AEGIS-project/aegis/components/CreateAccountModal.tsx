@@ -1,13 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ReporterRole, StudentAccount, UserSession } from '@/lib/types';
-import {
-  accountToSession,
-  loadStoredAccounts,
-  saveActiveSession,
-  saveStoredAccounts,
-} from '@/lib/store';
+import { ReporterRole, UserSession } from '@/lib/types';
+import { getSupabaseClient } from '@/lib/supabase';
+import { authUserToSession } from '@/lib/auth';
 import {
   X,
   UserPlus,
@@ -57,11 +53,13 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
 
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleRegister = (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuccessMessage(null);
 
     const cleanName = fullName.trim();
     const cleanEmail = email.trim().toLowerCase();
@@ -79,8 +77,8 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
       setError('Please enter your Institutional ID number (e.g. STU-2026-1044).');
       return;
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters for vault access.');
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters.');
       return;
     }
     if (password !== confirmPassword) {
@@ -93,43 +91,39 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
     }
 
     setIsSubmitting(true);
-
-    setTimeout(() => {
-      const existingAccounts = loadStoredAccounts();
-      const existingIndex = existingAccounts.findIndex((a) => a.email.toLowerCase() === cleanEmail);
-
-      const newAccount: StudentAccount = {
-        id: `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        name: cleanName,
+    try {
+      const { data, error: authError } = await getSupabaseClient().auth.signUp({
         email: cleanEmail,
-        department,
-        studentId: cleanId,
-        reporterRole,
         password,
-        anonymousAlias: anonymousAlias.trim() || undefined,
-        createdAt: new Date().toISOString(),
-      };
+        options: {
+          data: {
+            full_name: cleanName,
+            department,
+            student_id: cleanId,
+            reporter_role: reporterRole,
+            anonymous_alias: anonymousAlias.trim() || null,
+          },
+        },
+      });
 
-      let updatedAccounts: StudentAccount[];
-      if (existingIndex >= 0) {
-        updatedAccounts = [...existingAccounts];
-        updatedAccounts[existingIndex] = newAccount;
+      if (authError) throw authError;
+      if (data.session && data.user) {
+        onSuccess(authUserToSession(data.user));
       } else {
-        updatedAccounts = [newAccount, ...existingAccounts];
+        setSuccessMessage('Account created. Check your email to confirm it, then sign in here.');
+        setMode('login');
       }
-
-      saveStoredAccounts(updatedAccounts);
-      const session = accountToSession(newAccount);
-      saveActiveSession(session);
-
+    } catch (authError) {
+      setError(authError instanceof Error ? authError.message : 'Could not create your account. Please try again.');
+    } finally {
       setIsSubmitting(false);
-      onSuccess(session);
-    }, 400);
+    }
   };
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuccessMessage(null);
 
     const cleanEmail = loginEmail.trim().toLowerCase();
     const cleanPass = loginPassword.trim();
@@ -144,29 +138,20 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
     }
 
     setIsSubmitting(true);
+    try {
+      const { data, error: authError } = await getSupabaseClient().auth.signInWithPassword({
+        email: cleanEmail,
+        password: cleanPass,
+      });
 
-    setTimeout(() => {
-      const accounts = loadStoredAccounts();
-      const matched = accounts.find((a) => a.email.toLowerCase() === cleanEmail);
-
-      if (!matched) {
-        // Allow creating on the fly or prompt
-        setError('No account found with this email. Please click "Create Account" above to register.');
-        setIsSubmitting(false);
-        return;
-      }
-
-      if (matched.password !== cleanPass) {
-        setError('Incorrect password. Please try again.');
-        setIsSubmitting(false);
-        return;
-      }
-
-      const session = accountToSession(matched);
-      saveActiveSession(session);
+      if (authError) throw authError;
+      if (!data.user) throw new Error('Sign in did not return a user. Please try again.');
+      onSuccess(authUserToSession(data.user));
+    } catch (authError) {
+      setError(authError instanceof Error ? authError.message : 'Could not sign in. Please check your credentials.');
+    } finally {
       setIsSubmitting(false);
-      onSuccess(session);
-    }, 350);
+    }
   };
 
   return (
@@ -207,6 +192,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
             onClick={() => {
               setMode('register');
               setError(null);
+              setSuccessMessage(null);
             }}
             className={`flex-1 py-2.5 rounded-lg flex items-center justify-center gap-2 transition-all ${
               mode === 'register'
@@ -222,6 +208,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
             onClick={() => {
               setMode('login');
               setError(null);
+              setSuccessMessage(null);
             }}
             className={`flex-1 py-2.5 rounded-lg flex items-center justify-center gap-2 transition-all ${
               mode === 'login'
@@ -239,6 +226,11 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
           <div className="mx-5 mt-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
+          </div>
+        )}
+        {successMessage && (
+          <div className="mx-5 mt-4 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs">
+            {successMessage}
           </div>
         )}
 
@@ -352,7 +344,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
                     <input
                       type={showPassword ? 'text' : 'password'}
                       required
-                      placeholder="Minimum 6 characters"
+                      placeholder="Minimum 8 characters"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className="w-full px-3 py-2 pr-9 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"

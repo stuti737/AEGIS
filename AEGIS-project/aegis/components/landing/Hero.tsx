@@ -139,3 +139,4 @@ export const Hero: React.FC<HeroProps> = ({ complaints, onStartFiling, onTrack }
     </section>
   );
 };
+

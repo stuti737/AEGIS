@@ -27,7 +27,6 @@ interface HODPortalProps {
   onOpenWarningModal: (complaint: Complaint) => void;
   onResolveComplaint: (complaintId: string, note: string) => void;
   onCancelComplaint: (complaintId: string, reason: string) => void;
-  onSwitchDepartment?: (dept: 'Computer Science' | 'Mechanical Engineering') => void;
   onViewGeneratedNotice?: (complaint: Complaint) => void;
   onInspectCulpritEmail?: (complaint: Complaint) => void;
 }
@@ -39,7 +38,6 @@ export const HODPortal: React.FC<HODPortalProps> = ({
   onOpenWarningModal,
   onResolveComplaint,
   onCancelComplaint,
-  onSwitchDepartment,
   onViewGeneratedNotice,
   onInspectCulpritEmail,
 }) => {

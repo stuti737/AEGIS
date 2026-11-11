@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { UserSession } from '@/lib/types';
+import { getSupabaseClient } from '@/lib/supabase';
 import {
   Lock,
   Building,
@@ -27,17 +28,21 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
   onLoginSuccess,
 }) => {
   const [selectedRole, setSelectedRole] = useState<'hod' | 'director'>(initialRole);
+  const [mode, setMode] = useState<'register' | 'login'>('login');
   const [fullName, setFullName] = useState('');
   const [department, setDepartment] = useState('Computer Science');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setSuccessMessage(null);
 
     const cleanEmail = email.trim().toLowerCase();
     const cleanPass = password.trim();
@@ -47,46 +52,65 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
       return;
     }
 
-    if (cleanPass.length < 4) {
-      setErrorMessage('Please enter your institutional security password (minimum 4 characters).');
+    if (cleanPass.length < 8) {
+      setErrorMessage('Password must be at least 8 characters.');
       return;
     }
 
     setIsAuthenticating(true);
+    try {
+      const supabase = getSupabaseClient();
 
-    setTimeout(() => {
-      setIsAuthenticating(false);
-
-      // Determine clean display name
-      let displayName = fullName.trim();
-      if (!displayName) {
-        if (selectedRole === 'hod') {
-          // Format from email or department
-          const localPart = cleanEmail.split('@')[0].replace(/[._-]/g, ' ');
-          displayName = localPart.length > 2
-            ? `Prof. ${localPart.split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')}`
-            : `Head of Department (${department})`;
-        } else {
-          displayName = 'Office of the Disciplinary Director';
-        }
+      if (mode === 'register') {
+        if (fullName.trim().length < 2) throw new Error('Enter your full name.');
+        if (password !== confirmPassword) throw new Error('Passwords do not match.');
+        const { error } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password: cleanPass,
+          options: {
+            data: {
+              full_name: fullName.trim(),
+              department: selectedRole === 'hod' ? department : 'Executive Administration & Board of Trustees',
+              requested_authority_role: selectedRole,
+            },
+          },
+        });
+        if (error) throw error;
+        setMode('login');
+        setSuccessMessage('Account created. Check your email to confirm it. Authority access must still be assigned to this account.');
+        return;
       }
 
-      const session: UserSession = {
-        id: `usr_${selectedRole}_${Date.now()}`,
-        name: displayName,
-        email: cleanEmail,
-        role: selectedRole,
-        department: selectedRole === 'hod' ? department : 'Executive Administration & Board of Trustees',
-        designation:
-          selectedRole === 'hod'
-            ? `Head of Department · ${department}`
-            : 'Director of Student Affairs & Disciplinary Board Chair',
-        institution: 'Crestview Institute of Higher Education',
-        ssoProvider: 'Institutional SSO with Multi-Factor Authentication',
-      };
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({ email: cleanEmail, password: cleanPass });
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('Sign in failed. Please try again.');
 
-      onLoginSuccess(session);
-    }, 400);
+      const { data: profile, error: profileError } = await supabase
+        .from('users')
+        .select('id, full_name, email, role, department, designation, institution, sso_provider')
+        .eq('auth_id', authData.user.id)
+        .maybeSingle();
+      if (profileError) throw profileError;
+      if (!profile || (profile.role !== 'hod' && profile.role !== 'director') || profile.role !== selectedRole) {
+        await supabase.auth.signOut();
+        throw new Error('This account does not have the selected authority role assigned yet.');
+      }
+
+      onLoginSuccess({
+        id: profile.id,
+        name: profile.full_name,
+        email: profile.email,
+        role: profile.role,
+        department: profile.department,
+        designation: profile.designation ?? '',
+        institution: profile.institution ?? 'Crestview Institute of Higher Education',
+        ssoProvider: profile.sso_provider ?? 'Supabase Email/Password',
+      });
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Could not complete this request.');
+    } finally {
+      setIsAuthenticating(false);
+    }
   };
 
   return (
@@ -106,7 +130,7 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-white text-base">
-                Institutional Authority Login
+                {mode === 'register' ? 'Create Authority Account' : 'Institutional Authority Login'}
               </h3>
               <p className="text-xs text-slate-400">
                 Restricted portal for Department Heads (HODs) and Disciplinary Board Directors
@@ -130,6 +154,7 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
               onClick={() => {
                 setSelectedRole('hod');
                 setErrorMessage(null);
+                setSuccessMessage(null);
               }}
               className={`py-2.5 px-3 rounded-lg flex items-center justify-center gap-2 transition-all ${
                 selectedRole === 'hod'
@@ -138,13 +163,14 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
               }`}
             >
               <Building className="w-4 h-4 text-purple-400" />
-              <span>HOD Login</span>
+              <span>{mode === 'register' ? 'HOD Account' : 'HOD Login'}</span>
             </button>
             <button
               type="button"
               onClick={() => {
                 setSelectedRole('director');
                 setErrorMessage(null);
+                setSuccessMessage(null);
               }}
               className={`py-2.5 px-3 rounded-lg flex items-center justify-center gap-2 transition-all ${
                 selectedRole === 'director'
@@ -153,9 +179,18 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
               }`}
             >
               <Scale className="w-4 h-4 text-rose-400" />
-              <span>Director / Board Login</span>
+              <span>{mode === 'register' ? 'Director Account' : 'Director / Board Login'}</span>
             </button>
           </div>
+        </div>
+
+        <div className="flex border-b border-slate-800 bg-slate-950/50 p-1 text-xs font-semibold">
+          <button type="button" onClick={() => { setMode('register'); setErrorMessage(null); setSuccessMessage(null); }} className={`flex-1 py-2.5 rounded-lg ${mode === 'register' ? 'bg-cyan-500 text-slate-950' : 'text-slate-400 hover:text-white'}`}>
+            Create Account
+          </button>
+          <button type="button" onClick={() => { setMode('login'); setErrorMessage(null); setSuccessMessage(null); }} className={`flex-1 py-2.5 rounded-lg ${mode === 'login' ? 'bg-cyan-500 text-slate-950' : 'text-slate-400 hover:text-white'}`}>
+            Sign In
+          </button>
         </div>
 
         {/* Form Body */}
@@ -167,15 +202,21 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
               <span>{errorMessage}</span>
             </div>
           )}
+          {successMessage && (
+            <div className="p-3 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-emerald-200 text-xs">
+              {successMessage}
+            </div>
+          )}
 
           {/* Optional Name */}
-          <div className="space-y-1.5">
+          {mode === 'register' && <div className="space-y-1.5">
             <label className="block text-xs font-medium text-slate-300">
-              Authority Full Name <span className="text-slate-500 font-normal">(Optional)</span>
+              Authority Full Name <span className="text-rose-400">*</span>
             </label>
             <div className="relative">
               <input
                 type="text"
+                required={mode === 'register'}
                 placeholder={selectedRole === 'hod' ? 'e.g. Prof. R. Miller' : 'e.g. Dean E. Harrison'}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
@@ -183,10 +224,10 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
               />
               <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             </div>
-          </div>
+          </div>}
 
           {/* Department Selection (For HOD) */}
-          {selectedRole === 'hod' && (
+          {mode === 'register' && selectedRole === 'hod' && (
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-slate-300">
                 Department Jurisdiction <span className="text-rose-400">*</span>
@@ -215,7 +256,7 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
           {/* Institutional Email */}
           <div className="space-y-1.5">
             <label className="block text-xs font-medium text-slate-300">
-              {selectedRole === 'hod' ? 'Official Faculty Email' : 'Executive Board Email'}{' '}
+              {mode === 'register' ? 'Official Email' : selectedRole === 'hod' ? 'Official Faculty Email' : 'Executive Board Email'}{' '}
               <span className="text-rose-400">*</span>
             </label>
             <input
@@ -230,6 +271,7 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
               onChange={(e) => {
                 setEmail(e.target.value);
                 setErrorMessage(null);
+                setSuccessMessage(null);
               }}
               className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-cyan-400"
             />
@@ -239,19 +281,20 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label className="block text-xs font-medium text-slate-300">
-                Institutional Security Password <span className="text-rose-400">*</span>
+                {mode === 'register' ? 'Create Password' : 'Password'} <span className="text-rose-400">*</span>
               </label>
-              <span className="text-[10px] text-slate-500 font-mono">SSO / MFA PROTECTED</span>
+              <span className="text-[10px] text-slate-500 font-mono">EMAIL / PASSWORD</span>
             </div>
             <div className="relative">
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
-                placeholder="Enter security password"
+                placeholder={mode === 'register' ? 'Minimum 8 characters' : 'Enter password'}
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
                   setErrorMessage(null);
+                  setSuccessMessage(null);
                 }}
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 pr-10 text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-cyan-400"
               />
@@ -265,6 +308,20 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
               </button>
             </div>
           </div>
+
+          {mode === 'register' && (
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-slate-300">Confirm Password <span className="text-rose-400">*</span></label>
+              <input
+                type="password"
+                required
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => { setConfirmPassword(e.target.value); setErrorMessage(null); setSuccessMessage(null); }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400"
+              />
+            </div>
+          )}
 
           {/* Submit Button */}
           <div className="pt-2">
@@ -283,7 +340,7 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
                 <>
                   <Lock className="w-4 h-4" />
                   <span>
-                    Authenticate as {selectedRole === 'hod' ? 'Head of Department' : 'Disciplinary Director'}
+                    {mode === 'register' ? 'Create Authority Account' : `Sign in as ${selectedRole === 'hod' ? 'HOD' : 'Director'}`}
                   </span>
                 </>
               )}
@@ -292,7 +349,7 @@ export const AuthorityLoginModal: React.FC<AuthorityLoginModalProps> = ({
 
           <div className="pt-2 text-[11px] text-slate-500 text-center flex items-center justify-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-cyan-500" />
-            <span>Encrypted with institutional hardware keystore & audit logs.</span>
+            <span>Authority access is checked against the account profile.</span>
           </div>
         </form>
       </div>

@@ -35,6 +35,7 @@ export interface UserSession {
   name: string;
   email: string;
   role: Role;
+  isAnonymous?: boolean;
   reporterRole?: ReporterRole;
   department: string;
   avatarUrl?: string;
@@ -70,6 +71,7 @@ export interface ProofMedia {
   uploadTimestamp: string;
   previewUrl: string;
   mediaBase64?: string;
+  storagePath?: string;
   mediaCategory?: 'image' | 'video' | 'audio' | 'document';
   /** Legacy field retained for older records; use scanStatus for new scans. */
   isAiVerified?: boolean;

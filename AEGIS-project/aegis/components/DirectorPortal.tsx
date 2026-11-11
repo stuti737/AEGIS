@@ -100,15 +100,15 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
           </div>
         </div>
 
-        {/* Action: Simulate +48h SLA Time Advance */}
+        {/* Refresh cases checked by the scheduled SLA job */}
         <div className="flex items-center gap-2.5">
           <button
             onClick={onSimulate48HourAdvance}
             className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700/90 text-amber-300 border border-amber-500/40 text-xs font-semibold transition-all hover:scale-[1.02] shadow-sm"
-            title="Simulate 48 hours passing to trigger background SLA daemon auto-escalation"
+            title="Refresh cases after the scheduled SLA check"
           >
             <Clock className="w-3.5 h-3.5 text-amber-400" />
-            <span>Simulate +48h SLA Time Advance</span>
+            <span>Refresh Cases</span>
           </button>
         </div>
       </div>
